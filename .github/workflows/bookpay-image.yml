@@ -1,0 +1,49 @@
+# BookPay's build of Postiz: upstream at the tag in the branch name, plus
+# the small merchant-facing patch (see "integrations/social/layout.tsx").
+# Pushing to a bookpay/vX.Y.Z branch builds the Arm image the Oracle
+# server runs:
+#
+#   ghcr.io/alxameen/postiz-app:bookpay-vX.Y.Z
+#
+# Only arm64: the server is an Ampere A1. Add amd64 to the matrix the day
+# this moves to Railway.
+name: BookPay image
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'bookpay/**'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image tag from the branch
+        id: tag
+        run: echo "tag=bookpay-${GITHUB_REF_NAME#bookpay/}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        run: |
+          docker buildx build --platform linux/arm64 \
+            -f Dockerfile.dev \
+            --build-arg NEXT_PUBLIC_VERSION=${{ steps.tag.outputs.tag }} \
+            --provenance=false --sbom=false \
+            -t ghcr.io/${{ github.repository }}:${{ steps.tag.outputs.tag }} \
+            -t ghcr.io/${{ github.repository }}:${{ steps.tag.outputs.tag }}-${{ github.sha }} \
+            --push .
